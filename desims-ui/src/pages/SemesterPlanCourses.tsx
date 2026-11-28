@@ -186,10 +186,36 @@ function SemesterPlanCourses() {
             setScheduleResult(response.data);
             setScheduleMessage(response.data.message);
 
+            // Refresh room allocation and invigilation information.
+            await loadInvigilation();
+
         } catch (err: unknown) {
-            setError(
-                "Could not generate the exam schedule. Check the server response."
-            );
+            console.error("Schedule generation error:", err);
+
+            if (
+                typeof err === "object" &&
+                err !== null &&
+                "response" in err
+            ) {
+                const response = (
+                    err as {
+                        response?: {
+                            data?: {
+                                error?: string;
+                                detail?: string;
+                            };
+                        };
+                    }
+                ).response;
+
+                setError(
+                    response?.data?.error ||
+                    response?.data?.detail ||
+                    "The server rejected the request."
+                );
+            } else {
+                setError("Could not connect to the server.");
+            }
         } finally {
             setGeneratingExams(false);
             setGeneratingSchedule(false);

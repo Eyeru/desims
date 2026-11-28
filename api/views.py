@@ -680,15 +680,37 @@ def generate_plan_schedule(request, plan_id):
             },
             status=status.HTTP_400_BAD_REQUEST,
         )
-    if existing_schedules.exists():
+    # Identify exams that do not have schedules anywhere.
+    unscheduled_exams = exams.exclude(
+        examschedule__isnull=False
+    )
+    
+    if not unscheduled_exams.exists():
+        schedule_data = [
+            {
+                "id": schedule.id,
+                "exam_code": schedule.exam.course.code,
+                "exam_title": schedule.exam.course.title,
+                "date": schedule.date,
+                "session": schedule.session.name,
+                "is_auto": schedule.is_auto,
+                "is_final": schedule.is_final,
+            }
+            for schedule in existing_schedules.select_related(
+                "exam__course",
+                "session",
+            ).order_by("date", "session__start_time")
+        ]
+
         return Response(
             {
-                "error": (
-                    "This plan already has schedules. "
-                    "Existing schedules were not changed."
-                )
+                "plan_id": plan.id,
+                "scheduled_count": len(schedule_data),
+                "newly_scheduled_count": 0,
+                "schedules": schedule_data,
+                "message": "All exams already have schedules.",
             },
-            status=status.HTTP_400_BAD_REQUEST,
+            status=status.HTTP_200_OK,
         )
 
     # Find eligible sessions.
@@ -729,10 +751,36 @@ def generate_plan_schedule(request, plan_id):
 
         current_date += timedelta(days=1)
 
-    # Apply one-day gap between exam dates.
-    selected_dates = eligible_dates[::2]
+    # Get dates already occupied by existing schedules.
+    occupied_dates = set(
+        ExamSchedule.objects.filter(
+            plan=plan,
+        ).values_list("date", flat=True)
+    )
 
-    if len(selected_dates) < exams.count():
+    # Select new dates while maintaining at least one full day
+    # between all exam dates.
+    selected_dates = []
+
+    for exam_date in eligible_dates:
+        if any(
+            abs((exam_date - occupied_date).days) < 2
+            for occupied_date in occupied_dates
+        ):
+            continue
+
+        if any(
+            abs((exam_date - selected_date).days) < 2
+            for selected_date in selected_dates
+        ):
+            continue
+
+        selected_dates.append(exam_date)
+
+        if len(selected_dates) == unscheduled_exams.count():
+            break
+
+    if len(selected_dates) < unscheduled_exams.count():
         return Response(
             {
                 "error": (
@@ -748,7 +796,7 @@ def generate_plan_schedule(request, plan_id):
 
     try:
         with transaction.atomic():
-            for index, exam in enumerate(exams):
+            for index, exam in enumerate(unscheduled_exams):
                 session = sessions[index % len(sessions)]
 
                 schedule = ExamSchedule.objects.create(
@@ -773,13 +821,35 @@ def generate_plan_schedule(request, plan_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+        # Return the complete timetable, including previously scheduled exams.
+    all_schedules = ExamSchedule.objects.filter(
+        plan=plan
+    ).select_related(
+        "exam__course",
+        "session",
+    ).order_by("date", "session__start_time")
+
+    schedule_data = [
+        {
+            "id": schedule.id,
+            "exam_code": schedule.exam.course.code,
+            "exam_title": schedule.exam.course.title,
+            "date": schedule.date,
+            "session": schedule.session.name,
+            "is_auto": schedule.is_auto,
+            "is_final": schedule.is_final,
+        }
+        for schedule in all_schedules
+    ]
+
     return Response(
         {
             "plan_id": plan.id,
-            "scheduled_count": len(created_schedules),
-            "schedules": created_schedules,
+            "scheduled_count": len(schedule_data),
+            "newly_scheduled_count": len(created_schedules),
+            "schedules": schedule_data,
             "message": (
-                f"{len(created_schedules)} exam(s) scheduled successfully."
+                f"{len(created_schedules)} new exam(s) scheduled successfully."
             ),
         },
         status=status.HTTP_200_OK,
