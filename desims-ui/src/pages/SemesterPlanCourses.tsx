@@ -71,7 +71,7 @@ function SemesterPlanCourses() {
     const [scheduleResult, setScheduleResult] = useState<any>(null);
     const [error, setError] = useState("");
     const [allocatingRooms, setAllocatingRooms] = useState(false);
-    const [allocationResult, setAllocationResult] = useState<any>(null);
+    const [, setAllocationResult] = useState<any>(null);
     const [allocationMessage, setAllocationMessage] = useState("");
     const [invigilationData, setInvigilationData] =
     useState<InvigilationResponse | null>(null);
@@ -83,78 +83,9 @@ function SemesterPlanCourses() {
     const [invigilationMessage, setInvigilationMessage] =
         useState("");
 
-    const [invigilationResult, setInvigilationResult] =
+    const [, setInvigilationResult] =
         useState<InvigilationBatchResponse | null>(null);
 
-    const generateExams = async () => {
-        if (!selectedPlanId || !result || result.course_count === 0) {
-            return;
-        }
-
-
-        try {
-            setGeneratingExams(true);
-            setError("");
-            setGenerationMessage("");
-
-            const response = await API.post(
-                `semester-plans/${selectedPlanId}/generate-exams/`,
-                {}
-            );
-
-            setGenerationMessage(response.data.message);
-        } catch (err: unknown) {
-            if (
-                typeof err === "object" &&
-                err !== null &&
-                "response" in err
-            ) {
-                setError("Could not generate exams. Check the server response.");
-            } else {
-                setError("Could not connect to the server. Check that Django is running.");
-            }
-        } finally {
-            setGeneratingExams(false);
-        }
-    };
-
-
-    const generateSchedule = async () => {
-            if (!selectedPlanId) {
-                return;
-            }
-
-            try {
-                setGeneratingSchedule(true);
-                setError("");
-                setScheduleMessage("");
-                setScheduleResult(null);
-
-                const response = await API.post(
-                    `semester-plans/${selectedPlanId}/generate-schedule/`,
-                    {}
-                );
-
-                setScheduleResult(response.data);
-                setScheduleMessage(response.data.message);
-            } catch (err: unknown) {
-                if (
-                    typeof err === "object" &&
-                    err !== null &&
-                    "response" in err
-                ) {
-                    setError(
-                        "Could not generate the schedule. The plan may already have schedules, or the server returned a validation error."
-                    );
-                } else {
-                    setError(
-                        "Could not connect to the server. Check that Django is running."
-                    );
-                }
-            } finally {
-                setGeneratingSchedule(false);
-            }
-        };
 
     const generateExamSchedule = async () => {
         if (!selectedPlanId || !result || result.course_count === 0) {

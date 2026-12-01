@@ -506,6 +506,218 @@ def create_semester_plan(request):
     )
 
 
+@api_view(["PUT"])
+def update_semester_plan(request, plan_id):
+    plan = get_object_or_404(SemesterPlan, id=plan_id)
+
+    data = request.data
+
+    schedules = ExamSchedule.objects.filter(plan=plan)
+
+    # Protect finalized timetables.
+    if schedules.filter(is_final=True).exists():
+        return Response(
+            {"error": "Cannot edit a finalized timetable."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # Fields that can be edited.
+    start_date = data.get("start_date", plan.start_date)
+    end_date = data.get("end_date", plan.end_date)
+
+    # Lock fields that determine which exams belong to this plan.
+    locked_fields = {
+        "academic_year_id": plan.academic_year_id,
+        "year_level": plan.year_level,
+        "semester": plan.semester,
+        "program_type": plan.program_type,
+        "student_count": plan.student_count,
+    }
+
+    has_exam_records = (
+        plan.is_generated
+        or Exam.objects.filter(
+            academic_year=plan.academic_year,
+            semester=plan.semester,
+            course__year_level=plan.year_level,
+            course__program_type=plan.program_type,
+        ).exists()
+    )
+
+    if has_exam_records:
+        changed_fields = [
+            field
+            for field, current_value in locked_fields.items()
+            if field in data
+            and str(data[field]) != str(current_value)
+        ]
+
+        if changed_fields:
+            return Response(
+                {
+                    "error": (
+                        "These fields cannot be changed after "
+                        "exam records are generated: "
+                        + ", ".join(changed_fields)
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    # Session policy cannot change after schedules exist.
+    if schedules.exists() and "session_policy" in data:
+        if data["session_policy"] != plan.session_policy:
+            return Response(
+                {
+                    "error": (
+                        "Session policy cannot be changed after "
+                        "exam schedules have been generated."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    # Validate dates.
+    try:
+        if isinstance(start_date, str):
+            start_date = date.fromisoformat(start_date)
+
+        if isinstance(end_date, str):
+            end_date = date.fromisoformat(end_date)
+
+    except (ValueError, TypeError):
+        return Response(
+            {"error": "Invalid date format. Use YYYY-MM-DD."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if end_date < start_date:
+        return Response(
+            {"error": "End date cannot be before start date."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # Validate existing schedules against the revised period.
+    existing_dates = list(
+        schedules.values_list("date", flat=True).distinct()
+    )
+
+    if any(
+        exam_date < start_date or exam_date > end_date
+        for exam_date in existing_dates
+    ):
+        return Response(
+            {
+                "error": (
+                    "The revised exam period cannot exclude "
+                    "existing scheduled exams."
+                )
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    holidays = set(
+        Holiday.objects.filter(
+            date__range=(start_date, end_date)
+        ).values_list("date", flat=True)
+    )
+
+    for exam_date in existing_dates:
+        if exam_date in holidays:
+            return Response(
+                {
+                    "error": (
+                        f"{exam_date} is a holiday. "
+                        "Existing exams cannot be scheduled on holidays."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if (
+            plan.program_type == "REGULAR"
+            and exam_date.weekday() >= 5
+        ):
+            return Response(
+                {
+                    "error": (
+                        f"{exam_date} is a weekend. "
+                        "Regular exams cannot be scheduled on weekends."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    existing_dates.sort()
+
+    for index in range(1, len(existing_dates)):
+        if (existing_dates[index] - existing_dates[index - 1]).days < 2:
+            return Response(
+                {
+                    "error": (
+                        "The existing timetable violates "
+                        "the one-day gap rule."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    # Validate session policy.
+    session_policy = data.get(
+        "session_policy", plan.session_policy
+    )
+
+    if session_policy not in ["MORNING", "AFTERNOON", "MIXED"]:
+        return Response(
+            {"error": "Invalid session policy."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # Validate duplicate plans if identifying fields are editable.
+    academic_year_id = data.get(
+        "academic_year_id", plan.academic_year_id
+    )
+    year_level = data.get("year_level", plan.year_level)
+    semester = data.get("semester", plan.semester)
+    program_type = data.get("program_type", plan.program_type)
+
+    if SemesterPlan.objects.filter(
+        academic_year_id=academic_year_id,
+        year_level=year_level,
+        semester=semester,
+        program_type=program_type,
+    ).exclude(id=plan.id).exists():
+        return Response(
+            {"error": "A Semester Plan with these details already exists."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    plan.start_date = start_date
+    plan.end_date = end_date
+    plan.session_policy = session_policy
+
+    plan.save()
+
+    return Response({
+        "message": "Semester Plan updated successfully.",
+        "plan": {
+            "id": plan.id,
+            "academic_year_id": plan.academic_year_id,
+            "academic_year": plan.academic_year.name,
+            "year_level": plan.year_level,
+            "semester": plan.semester,
+            "program_type": plan.program_type,
+            "student_count": plan.student_count,
+            "start_date": plan.start_date,
+            "end_date": plan.end_date,
+            "session_policy": plan.session_policy,
+            "is_active": plan.is_active,
+            "is_generated": plan.is_generated,
+        },
+    })
+
+
+
 @api_view(["POST"])
 def activate_semester_plan(request, plan_id):
     plan = get_object_or_404(

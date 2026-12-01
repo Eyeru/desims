@@ -15,6 +15,7 @@ function SemesterPlans() {
     const [success, setSuccess] = useState("");
     const [formError, setFormError] = useState("");
     const [activatingId, setActivatingId] = useState<number | null>(null);
+    const [editingPlanId, setEditingPlanId] = useState<number | null>(null);
     const [form, setForm] = useState<CreateSemesterPlanData>({
         academic_year_id: 0,
         year_level: 1,
@@ -124,6 +125,76 @@ function SemesterPlans() {
         }
     }
 
+    async function handleUpdatePlan(event: React.FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+
+        if (!editingPlanId) return;
+
+        setSaving(true);
+        setSuccess("");
+        setFormError("");
+
+        try {
+            await API.put(`semester-plans/${editingPlanId}/`, form);
+
+            setSuccess("Semester plan updated successfully.");
+            setEditingPlanId(null);
+
+            setForm((current) => ({
+                ...current,
+                year_level: 1,
+                semester: 1,
+                program_type: "REGULAR",
+                student_count: 1,
+                start_date: "",
+                end_date: "",
+                session_policy: "MIXED",
+            }));
+
+            await loadPlans();
+        } catch (error: unknown) {
+            if (
+                typeof error === "object" &&
+                error !== null &&
+                "response" in error
+            ) {
+                const apiError = error as {
+                    response?: {
+                        data?: {
+                            error?: string;
+                        };
+                    };
+                };
+
+                setFormError(
+                    apiError.response?.data?.error ??
+                    "Could not update semester plan."
+                );
+            } else {
+                setFormError("Could not update semester plan.");
+            }
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    function handleEditPlan(plan: SemesterPlan) {
+        setEditingPlanId(plan.id);
+        setForm({
+            academic_year_id: plan.academic_year_id,
+            year_level: plan.year_level,
+            semester: plan.semester,
+            program_type: plan.program_type,
+            student_count: plan.student_count,
+            start_date: plan.start_date,
+            end_date: plan.end_date,
+            session_policy: plan.session_policy,
+        });
+
+        setSuccess("");
+        setFormError("");
+    }
+
     async function handleActivatePlan(planId: number) {
         setActivatingId(planId);
         setError("");
@@ -158,8 +229,8 @@ function SemesterPlans() {
             <main className="page-container">
             <h1>Semester Plans</h1>
 
-            <form onSubmit={handleCreatePlan} className="form-container">
-                <h2>Create Semester Plan</h2>
+            <form onSubmit={editingPlanId ? handleUpdatePlan : handleCreatePlan} className="form-container">
+                <h2>{editingPlanId ? "Edit Semester Plan" : "Create Semester Plan"}</h2>
 
                 {formError && (
                     <p className="error-message">{formError}</p>
@@ -314,8 +385,30 @@ function SemesterPlans() {
                         </label>
 
                         <button type="submit" disabled={saving}>
-                            {saving ? "Creating..." : "Create Semester Plan"}
+                            {editingPlanId ? "Update Semester Plan" : "Create Semester Plan"}
                         </button>
+                        {editingPlanId !== null && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setEditingPlanId(null);
+                                    setForm((current) => ({
+                                        ...current,
+                                        year_level: 1,
+                                        semester: 1,
+                                        program_type: "REGULAR",
+                                        student_count: 1,
+                                        start_date: "",
+                                        end_date: "",
+                                        session_policy: "MIXED",
+                                    }));
+                                    setFormError("");
+                                    setSuccess("");
+                                }}
+                            >
+                                Cancel Edit
+                            </button>
+                        )}
                     </>
                 )}
             </form>
@@ -359,6 +452,13 @@ function SemesterPlans() {
                                         {plan.is_active ? "Active" : "Inactive"}
                                     </td>
                                     <td>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleEditPlan(plan)}
+                                        >
+                                            Edit
+                                        </button>
+
                                         {plan.is_active ? (
                                             <span>Currently Active</span>
                                         ) : (

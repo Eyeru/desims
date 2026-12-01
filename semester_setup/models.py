@@ -62,6 +62,7 @@ class SemesterPlan(models.Model):
             f"Year {self.year_level} "
             f"Semester {self.semester}"
         )
+
     class Meta:
         constraints = [
             models.UniqueConstraint(
