@@ -1,3 +1,4 @@
+from invigilation.models import InvigilationAssignment
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -1599,4 +1600,118 @@ def assign_plan_invigilators_view(request, plan_id):
         "summary": summary,
         "results": response_results,
         "message": "Batch invigilation assignment completed.",
+    })
+
+
+@api_view(["GET"])
+def annual_report(request):
+    academic_year_id = request.query_params.get("academic_year_id")
+
+    if not academic_year_id:
+        return Response(
+            {"error": "Academic year is required."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    academic_year = get_object_or_404(
+        AcademicYear,
+        id=academic_year_id
+    )
+
+    exams = Exam.objects.filter(academic_year=academic_year)
+
+    schedules = ExamSchedule.objects.filter(
+        exam__academic_year=academic_year
+    )
+
+    plans = SemesterPlan.objects.filter(
+        academic_year=academic_year
+    )
+
+    room_allocations = ExamRoomAllocation.objects.filter(
+        exam_schedule__exam__academic_year=academic_year
+    )
+
+    invigilation_assignments = InvigilationAssignment.objects.filter(
+        exam_schedule__exam__academic_year=academic_year
+    )
+
+    scheduled_exam_ids = schedules.values_list("exam_id", flat=True)
+    allocated_schedule_ids = room_allocations.values_list(
+        "exam_schedule_id", flat=True
+    )
+    assigned_schedule_ids = invigilation_assignments.values_list(
+        "exam_schedule_id", flat=True
+    )
+
+    plans_with_schedules = schedules.filter(
+        plan__isnull=False
+    ).values_list("plan_id", flat=True).distinct()
+
+    return Response({
+        "academic_year": {
+            "id": academic_year.id,
+            "name": academic_year.name,
+        },
+
+        "exam_scheduling": {
+            "total_exams": exams.count(),
+            "total_schedules": schedules.count(),
+            "exams_without_schedules": exams.exclude(
+                id__in=scheduled_exam_ids
+            ).count(),
+            "finalized_schedules": schedules.filter(
+                is_final=True
+            ).count(),
+            "pending_schedules": schedules.filter(
+                is_final=False
+            ).count(),
+            "morning_schedules": schedules.filter(
+                session__name="MORNING"
+            ).count(),
+            "afternoon_schedules": schedules.filter(
+                session__name="AFTERNOON"
+            ).count(),
+        },
+
+        "room_allocation": {
+            "total_allocations": room_allocations.count(),
+            "exams_with_rooms": room_allocations.values(
+                "exam_schedule__exam_id"
+            ).distinct().count(),
+            "exams_without_rooms": schedules.exclude(
+                id__in=allocated_schedule_ids
+            ).count(),
+            "rooms_used": room_allocations.values(
+                "room_id"
+            ).distinct().count(),
+            "students_allocated": sum(
+                room_allocations.values_list(
+                    "allocated_students", flat=True
+                )
+            ),
+        },
+
+        "invigilation": {
+            "total_assignments": invigilation_assignments.count(),
+            "staff_involved": invigilation_assignments.values(
+                "staff_id"
+            ).distinct().count(),
+            "exams_without_invigilators": schedules.exclude(
+                id__in=assigned_schedule_ids
+            ).count(),
+        },
+
+        "semester_plans": {
+            "total_plans": plans.count(),
+            "generated_plans": plans.filter(
+                is_generated=True
+            ).count(),
+            "plans_with_schedules": plans.filter(
+                id__in=plans_with_schedules
+            ).count(),
+            "plans_without_schedules": plans.exclude(
+                id__in=plans_with_schedules
+            ).count(),
+        },
     })

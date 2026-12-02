@@ -7,6 +7,7 @@ import SemesterPlanCourses from "./pages/SemesterPlanCourses";
 import Courses from "./pages/Courses";
 import Rooms from "./pages/Rooms";
 import Staff from "./pages/Staff";
+import Reports from "./pages/Reports";
 import ExamSchedules from "./pages/ExamSchedules";
 import Footer from "./components/Footer";
 import "./App.css";
@@ -25,7 +26,7 @@ function App() {
                     <Route path="/exam-schedules" element={<ExamSchedules />} />
                     <Route
                         path="/reports"
-                        element={<PlaceholderPage title="Reports" />}
+                        element={<Reports />}
                     />
                     <Route
                         path="/semester-plan-courses"
