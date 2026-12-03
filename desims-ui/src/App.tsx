@@ -1,6 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
-import PlaceholderPage from "./pages/PlaceholderPage";
 import AcademicYears from "./pages/AcademicYears";
 import SemesterPlans from "./pages/SemesterPlans";
 import SemesterPlanCourses from "./pages/SemesterPlanCourses";

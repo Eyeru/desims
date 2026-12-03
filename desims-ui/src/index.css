@@ -514,3 +514,150 @@ code {
 .course-progress-table tr:hover {
     background: var(--bg);
 }
+
+
+/* =================================
+   ANNUAL REPORT SUMMARY CARDS
+================================= */
+
+.report-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    margin: 24px 0 32px;
+}
+
+.report-summary-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--forest-green);
+    border-radius: 10px;
+    padding: 20px;
+    box-shadow: var(--shadow);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.report-summary-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(23, 76, 53, 0.10);
+}
+
+.report-summary-card h4 {
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    margin: 0 0 10px;
+}
+
+.report-summary-card p {
+    color: var(--forest-green);
+    font-size: 30px;
+    font-weight: 700;
+}
+
+/* Responsive report cards */
+@media (max-width: 800px) {
+    .report-summary-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 480px) {
+    .report-summary-grid {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+
+    .report-summary-card {
+        padding: 16px;
+    }
+}
+
+
+/* =================================
+   ANNUAL REPORT DETAIL SECTIONS
+================================= */
+
+.report-detail-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 22px;
+    margin-bottom: 24px;
+    box-shadow: var(--shadow);
+}
+
+.report-detail-section h3 {
+    color: var(--forest-green);
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+    border-bottom: 2px solid var(--accent-bg);
+}
+
+.report-detail-section table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.report-detail-section td {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+}
+
+.report-detail-section tr:last-child td {
+    border-bottom: none;
+}
+
+.report-detail-section td:first-child {
+    color: var(--text);
+    font-weight: 500;
+}
+
+.report-detail-section td:last-child {
+    color: var(--text-h);
+    font-weight: 600;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.report-detail-section tr:nth-child(even) {
+    background: #f7faf7;
+}
+
+@media (max-width: 480px) {
+    .report-detail-section {
+        padding: 14px;
+    }
+
+    .report-detail-section td {
+        padding: 10px 8px;
+        font-size: 13px;
+    }
+}
+
+
+/* =================================
+   ANNUAL REPORT CHARTS
+================================= */
+
+.report-chart-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 22px;
+    margin: 24px 0 32px;
+    box-shadow: var(--shadow);
+}
+
+.report-chart-section h3 {
+    color: var(--forest-green);
+    margin-bottom: 20px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid var(--accent-bg);
+}
+
+@media (max-width: 480px) {
+    .report-chart-section {
+        padding: 14px;
+    }
+}
