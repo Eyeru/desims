@@ -634,3 +634,47 @@ code {
         font-size: 13px;
     }
 }
+
+@media print {
+    .print-report-button,
+    #report-academic-year,
+    label[for="report-academic-year"] {
+        display: none !important;
+    }
+
+    header,
+    nav {
+        display: none !important;
+    }
+
+    body {
+        background: white !important;
+    }
+
+    .dashboard {
+        padding: 0 !important;
+        margin: 0 !important;
+    }
+
+    .active-plan-card {
+        box-shadow: none !important;
+        border: none !important;
+        width: 100% !important;
+    }
+
+    .report-summary-card,
+    .report-detail-section {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+}

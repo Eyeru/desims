@@ -93,6 +93,13 @@ function Reports() {
 
                     {report && !loading && (
                         <>
+                            <button
+                                type="button"
+                                onClick={() => window.print()}
+                                className="print-report-button"
+                            >
+                                Print Report
+                            </button>
                             <h3>
                                 Academic Year: {report.academic_year.name}
                             </h3>
