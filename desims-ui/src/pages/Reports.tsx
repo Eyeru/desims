@@ -3,15 +3,6 @@ import API from "../services/api";
 import type { AcademicYear } from "../types/AcademicYear";
 import type { AnnualReport } from "../types/AnnualReport";
 import Header from "../components/Header";
-import {
-    BarChart,
-    Bar,
-    XAxis,
-    YAxis,
-    CartesianGrid,
-    Tooltip,
-    ResponsiveContainer,
-} from "recharts";
 
 
 function Reports() {
@@ -20,22 +11,7 @@ function Reports() {
     const [report, setReport] = useState<AnnualReport | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
-    const schedulingChartData = report
-        ? [
-            {
-                name: "Generated",
-                value: report.exam_scheduling.total_schedules,
-            },
-            {
-                name: "Pending",
-                value: report.exam_scheduling.pending_schedules,
-            },
-            {
-                name: "Unscheduled",
-                value: report.exam_scheduling.exams_without_schedules,
-            },
-        ]
-        : [];
+
 
     useEffect(() => {
         API.get<AcademicYear[]>("academic-years/")
@@ -120,23 +96,6 @@ function Reports() {
                             <h3>
                                 Academic Year: {report.academic_year.name}
                             </h3>
-                            <div className="report-chart-section">
-                                <h3>Exam Scheduling Status</h3>
-
-                                <ResponsiveContainer width="100%" height={300}>
-                                    <BarChart data={schedulingChartData}>
-                                        <CartesianGrid strokeDasharray="3 3" />
-                                        <XAxis dataKey="name" />
-                                        <YAxis allowDecimals={false} />
-                                        <Tooltip />
-                                        <Bar
-                                            dataKey="value"
-                                            fill="#174c35"
-                                            radius={[6, 6, 0, 0]}
-                                        />
-                                    </BarChart>
-                                </ResponsiveContainer>
-                            </div>
 
                             <div className="report-summary-grid">
                                 <div className="report-summary-card">

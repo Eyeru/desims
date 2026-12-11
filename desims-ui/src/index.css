@@ -634,30 +634,3 @@ code {
         font-size: 13px;
     }
 }
-
-
-/* =================================
-   ANNUAL REPORT CHARTS
-================================= */
-
-.report-chart-section {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 22px;
-    margin: 24px 0 32px;
-    box-shadow: var(--shadow);
-}
-
-.report-chart-section h3 {
-    color: var(--forest-green);
-    margin-bottom: 20px;
-    padding-bottom: 12px;
-    border-bottom: 2px solid var(--accent-bg);
-}
-
-@media (max-width: 480px) {
-    .report-chart-section {
-        padding: 14px;
-    }
-}
