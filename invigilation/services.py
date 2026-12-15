@@ -31,9 +31,7 @@ def required_invigilators(schedule):
     return total
 
 
-# -----------------------------
 # ELIGIBLE STAFF RULE
-# -----------------------------
 def eligible_staff(program_type):
     """
     Regular exams:
@@ -41,36 +39,56 @@ def eligible_staff(program_type):
 
     Extension exams:
         Only active EXTENSION and BOTH staff are eligible.
+
+    Technical assistants:
+        Never eligible.
     """
-    staff = Staff.objects.filter(is_active=True)
+    staff = Staff.objects.filter(
+        is_active=True,
+        staff_type=Staff.INSTRUCTOR,
+        )
 
     if program_type == "EXTENSION":
         staff = staff.filter(
-            program_type__in=["EXTENSION", "BOTH"]
+            program_type__in=[
+                Staff.EXTENSION, 
+                Staff.BOTH]
         )
 
     return staff
 
 
-# -----------------------------
 # STAFF SELECTION
-# -----------------------------
 def available_staff(schedule, max_per_day=2):
     """
-    Return active staff who have not reached the daily assignment limit.
+    Return eligible instructors who:
+    - Are not assigned to another exam in the same session.
+    - Have fewer than max_per_day assignments on that date.
     """
-    overloaded_staff = (
-        Staff.objects.filter(
-            invigilationassignment__exam_schedule__date=schedule.date
+
+    # Staff already assigned to another exam at the same time.
+    busy_staff_ids = InvigilationAssignment.objects.filter(
+        exam_schedule__date=schedule.date,
+        exam_schedule__session=schedule.session,
+    ).exclude(
+        exam_schedule=schedule
+    ).values_list("staff_id", flat=True)
+
+    # Staff who have reached the daily assignment limit.
+    overloaded_staff_ids = (
+        InvigilationAssignment.objects.filter(
+            exam_schedule__date=schedule.date
         )
-        .values("id")
-        .annotate(total=Count("invigilationassignment"))
+        .values("staff_id")
+        .annotate(total=Count("id"))
         .filter(total__gte=max_per_day)
-        .values_list("id", flat=True)
+        .values_list("staff_id", flat=True)
     )
 
-    return Staff.objects.filter(is_active=True).exclude(
-        id__in=overloaded_staff
+    return (
+        eligible_staff(schedule.plan.program_type)
+        .exclude(id__in=busy_staff_ids)
+        .exclude(id__in=overloaded_staff_ids)
     )
 
 
@@ -207,7 +225,7 @@ def assign_invigilators(schedule):
 
     remaining_slots = remaining_slots[len(unlinked):]
 
-    existing_count = len(existing)
+    # existing_count = len(existing)
 
     if not remaining_slots:
         return {
