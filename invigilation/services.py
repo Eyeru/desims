@@ -35,7 +35,7 @@ def required_invigilators(schedule):
 def eligible_staff(program_type):
     """
     Regular exams:
-        All active staff are eligible.
+        All active instructors are eligible.
 
     Extension exams:
         Only active EXTENSION and BOTH staff are eligible.
@@ -141,6 +141,85 @@ def assign_invigilators(schedule):
         ).select_related("staff", "room_allocation__room")
     )
 
+    # Validate eligibility of existing assignments.
+    eligible_staff_ids = set(
+        eligible_staff(
+            schedule.plan.program_type
+        ).values_list("id", flat=True)
+    )
+
+    invalid_assignments = [
+        assignment
+        for assignment in existing
+        if assignment.staff_id not in eligible_staff_ids
+    ]
+
+    if invalid_assignments:
+        invalid_names = [
+            str(assignment.staff)
+            for assignment in invalid_assignments
+        ]
+
+        return {
+            "status": "failed",
+            "message": (
+                "Existing assignments include ineligible staff: "
+                + ", ".join(invalid_names)
+            ),
+            "assignments": existing,
+        }
+
+    # Validate simultaneous assignments.
+    existing_staff_ids = {
+        assignment.staff_id for assignment in existing
+    }
+
+    busy_existing_staff_ids = set(
+        InvigilationAssignment.objects.filter(
+            staff_id__in=existing_staff_ids,
+            exam_schedule__date=schedule.date,
+            exam_schedule__session=schedule.session,
+        )
+        .exclude(exam_schedule=schedule)
+        .values_list("staff_id", flat=True)
+    )
+
+    if busy_existing_staff_ids:
+        return {
+            "status": "failed",
+            "message": (
+                "Some existing invigilators are already assigned "
+                "to another exam in the same session."
+            ),
+            "assignments": existing,
+        }
+
+    # Validate the maximum of two assignments per day.
+    daily_load = (
+        InvigilationAssignment.objects.filter(
+            staff_id__in=existing_staff_ids,
+            exam_schedule__date=schedule.date,
+        )
+        .values("staff_id")
+        .annotate(total=Count("id"))
+    )
+
+    overloaded_existing_staff_ids = {
+        item["staff_id"]
+        for item in daily_load
+        if item["total"] > 2
+    }
+
+    if overloaded_existing_staff_ids:
+        return {
+            "status": "failed",
+            "message": (
+                "Some existing invigilators exceed the maximum "
+                "of two assignments per day."
+            ),
+            "assignments": existing,
+        }
+
     # Build the required positions for each room.
     room_slots = []
 
@@ -208,65 +287,21 @@ def assign_invigilators(schedule):
         for assignment in existing
         if assignment.room_allocation_id is None
     ]
-
-    if len(unlinked) > len(remaining_slots):
-        return {
-            "status": "failed",
-            "message":
-            "Existing unlinked assignments exceed available room positions.",
-            "assignments": existing,
-        }
-
-    for assignment, allocation in zip(unlinked, remaining_slots):
-        assignment.room_allocation = allocation
-        assignment.save(update_fields=["room_allocation"])
-
-        occupied[allocation.id] = occupied.get(allocation.id, 0) + 1
+    # Prepare room links, but do not save them yet.
+    unlinked_allocations = remaining_slots[:len(unlinked)]
 
     remaining_slots = remaining_slots[len(unlinked):]
 
     # existing_count = len(existing)
 
-    if not remaining_slots:
-        return {
-            "status": "skipped",
-            "message": "The exam already has enough invigilators.",
-            "assignments": existing,
-        }
-
     assigned_staff_ids = [
         assignment.staff_id for assignment in existing
     ]
 
-    # Exclude staff assigned to another exam in the same date/session.
-    busy_staff_ids = InvigilationAssignment.objects.filter(
-        exam_schedule__date=schedule.date,
-        exam_schedule__session=schedule.session,
-    ).exclude(
-        exam_schedule=schedule
-    ).values_list("staff_id", flat=True)
-
-    # Exclude staff who already have two assignments that day.
-    daily_load = (
-        InvigilationAssignment.objects.filter(
-            exam_schedule__date=schedule.date
-        )
-        .exclude(exam_schedule=schedule)
-        .values("staff_id")
-        .annotate(total=Count("id"))
-    )
-
-    overloaded_ids = [
-        item["staff_id"]
-        for item in daily_load
-        if item["total"] >= 2
-    ]
-
+    # Get eligible staff who are available for this schedule.
     candidates = (
-        eligible_staff(schedule.plan.program_type)
+        available_staff(schedule)
         .exclude(id__in=assigned_staff_ids)
-        .exclude(id__in=busy_staff_ids)
-        .exclude(id__in=overloaded_ids)
         .annotate(
             assignment_count=Count("invigilationassignment")
         )
@@ -284,6 +319,21 @@ def assign_invigilators(schedule):
                 f"but only {len(selected_staff)} are available."
             ),
             "assignments": [],
+        }
+    # Save prepared room links only after availability validation succeeds.
+    for assignment, allocation in zip(
+        unlinked,
+        unlinked_allocations,
+    ):
+        assignment.room_allocation = allocation
+        assignment.save(update_fields=["room_allocation"])
+
+    # If no additional invigilators were needed, finish successfully.
+    if not remaining_slots:
+        return {
+            "status": "skipped",
+            "message": "The exam already has enough invigilators.",
+            "assignments": existing,
         }
 
     # Create each assignment with its specific room allocation.
