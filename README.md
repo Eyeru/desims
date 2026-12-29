@@ -1,86 +1,216 @@
-DESIMS – Department Examination Management System
+# DESIMS – Department Examination Management System
 
-DESIMS is a web-based examination management system designed to simplify and automate examination planning and management at university departments.
+**DESIMS** is a web-based examination management system designed to simplify and improve examination planning and administration at university departments.
 
-The system helps department heads manage academic examination activities, including semester planning, examination scheduling, room allocation, invigilation assignments, conflict detection, and report generation.
+The system helps department administrators manage the examination workflow, including semester planning, examination scheduling, room allocation, invigilator assignment, conflict detection, and report generation.
 
-Project Objectives
+It aims to reduce the manual effort, scheduling errors, and coordination challenges associated with traditional Word- and Excel-based examination management.
 
-- Automate departmental examination planning.
-- Simplify examination scheduling and management.
-- Allocate examination rooms efficiently.
-- Manage invigilator assignments.
-- Detect scheduling and allocation conflicts.
+## Project Objectives
+
+- Automate departmental examination planning and scheduling.
+- Simplify examination administration and timetable management.
+- Allocate examination rooms based on capacity and availability.
+- Manage invigilator eligibility, availability, and workload.
+- Identify examination, room, and staff-related conflicts.
 - Generate useful examination management reports.
-- Reduce manual work and errors associated with Word and Excel-based processes.
+- Reduce repetitive manual work and administrative errors.
 
-Technology Stack
+## Technology Stack
 
-Backend
-
+### Backend
 - Python
 - Django 5
 - Django REST Framework
-- SQLite (Development Database)
+- SQLite (development database)
 
-Frontend
-
+### Frontend
 - React
 - TypeScript
 - Vite
 - Axios
+- React Router
 
-Core Modules
+### Reporting
+- OpenPyXL (Excel reports)
+- ReportLab (PDF reports)
 
-Module| Description
-Academics| Academic years, semesters, examination sessions, periods, and holidays
-Semester Setup| Semester planning and course organization
-Courses| Course management
-Staff| Academic staff management
-Rooms| Examination room management
-Exams| Examination management
-Scheduling| Examination timetable generation and management
-Allocations| Examination room allocation
-Invigilation| Invigilator assignment
-Dashboard| Examination management overview and statistics
-Conflicts| Scheduling and allocation conflict detection
-Reports| Examination-related reports
+## Core Modules
 
-Key Features
+| Module | Description |
+|---|---|
+| Academics | Academic years, examination sessions, periods, and holidays |
+| Semester Setup | Semester planning and examination plan configuration |
+| Courses | Course management |
+| Staff | Academic staff and instructor management |
+| Rooms | Examination room management |
+| Exams | Examination records and student counts |
+| Scheduling | Examination timetable generation and management |
+| Allocations | Examination room allocation |
+| Invigilation | Invigilator eligibility and assignment management |
+| Dashboard | Examination overview and statistics |
+| Conflicts | Examination resource and capacity conflict detection |
+| Reports | Examination reporting and exports |
 
-- Academic year and semester management.
-- Semester-based course planning.
-- Examination timetable management.
-- Examination room allocation.
-- Invigilator assignment.
-- Scheduling conflict detection.
-- Dashboard with examination statistics.
-- Examination reports.
+## Key Features
 
+### Examination Planning and Scheduling
+- Semester-based examination planning.
+- Automated examination timetable generation.
+- Morning, afternoon, and mixed session preferences.
+- Examination date and session management.
+- Finalization status management for examination schedules.
 
-Development Status
+### Examination Room Allocation
+- Automatic room selection based on examination capacity.
+- Classroom-first allocation, followed by halls and mixed allocation when necessary.
+- Room availability checks to prevent double booking.
+
+### Invigilation Management
+- Automatic invigilator assignment.
+- Eligibility filtering based on staff type and examination program.
+- Exclusion of inactive staff and technical assistants.
+- Prevention of simultaneous assignments.
+- Maximum of two invigilation assignments per staff member per day.
+- Workload balancing through least-assigned-first selection.
+
+### Conflict Detection and Reporting
+- Room conflict detection.
+- Staff workload checks.
+- Examination room capacity checks.
+- Examination reports and Excel/PDF export capabilities.
+- Dashboard statistics.
+
+## Important Examination Rules
+
+DESIMS incorporates departmental examination rules, including:
+
+- Regular examinations are scheduled on weekdays, excluding holidays.
+- Extension examinations may be scheduled on weekends but not holidays.
+- Examinations within the same semester plan have at least one full calendar day between them.
+- Different semester plans can use the same date and session, subject to resource availability.
+- Classrooms are prioritized over halls during room allocation.
+- Classrooms require one invigilator, while examination halls require two.
+- A staff member cannot supervise simultaneous examinations or receive more than two assignments per day.
+
+## Project Structure
+
+```text
+desip/
+├── academics/
+├── semester_setup/
+├── courses/
+├── staff/
+├── rooms/
+├── exams/
+├── scheduling/
+├── allocations/
+├── invigilation/
+├── dashboard/
+├── conflicts/
+├── reports/
+├── teaching_schedule/
+├── core_engine/
+├── api/
+├── desims/
+├── desims-ui/
+│   └── src/
+├── requirements.txt
+├── manage.py
+└── README.md
+```
+
+The backend is organized into Django applications, while the frontend is maintained separately using React and TypeScript.
+
+## Running the Project Locally
+
+### Prerequisites
+
+- Python
+- Node.js and npm
+- Git
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/Eyeru/desims.git
+cd desims
+```
+
+### 2. Set up the backend
+
+Create and activate a virtual environment:
+
+**Windows PowerShell**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+Install dependencies:
+
+```powershell
+pip install -r requirements.txt
+```
+
+Apply database migrations:
+
+```powershell
+python manage.py migrate
+```
+
+Start the Django development server:
+
+```powershell
+python manage.py runserver
+```
+
+Backend address:
+
+`http://127.0.0.1:8000/`
+
+### 3. Set up the frontend
+
+Open another terminal and navigate to the frontend directory:
+
+```powershell
+cd desims-ui
+npm install
+npm run dev
+```
+
+Open the local frontend URL displayed by Vite in your terminal.
+
+## Development Status
 
 DESIMS is actively under development.
 
-Current development focus:
+The project currently includes the main examination management modules, backend business logic, REST API integration, and React frontend.
 
-- Backend API development.
-- React frontend integration.
-- Dashboard and navigation.
-- Examination scheduling and management workflows.
+Current development priorities include:
 
-Future Improvements
+- Expanding automated backend tests.
+- Improving frontend workflows and validation.
+- Completing end-to-end testing.
+- Strengthening conflict detection and finalization safeguards.
+- Improving documentation and deployment readiness.
 
-- Automated examination timetable generation.
-- Advanced room and invigilator allocation.
-- More comprehensive conflict detection.
-- Improved reporting and export capabilities.
-- Enhanced user and role management.
+## Future Improvements
 
-Author
+- Comprehensive automated testing.
+- Authentication and role-based access control.
+- Enhanced examination workflow and validation.
+- Improved reporting and export functionality.
+- Production deployment and configuration.
 
-Developed as a university departmental examination management solution.
+## Author
+
+**Eyerusalem Yeshewaber**
+
+Computer Science Department  
+University of Gondar, Ethiopia
 
 ---
 
-DESIMS – Making Examination Management More Efficient.
+**DESIMS – Making Examination Management More Efficient.**
