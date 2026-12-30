@@ -1,16 +1,20 @@
 from django.test import TestCase
 
 from staff.models import Staff
-from invigilation.services import eligible_staff
 from datetime import date, time
-
+from rooms.models import Room
+from allocations.models import ExamRoomAllocation
 from courses.models import Course
 from academics.models import AcademicYear, ExamSession
 from semester_setup.models import SemesterPlan
 from exams.models import Exam
 from scheduling.models import ExamSchedule
 from invigilation.models import InvigilationAssignment
-from invigilation.services import available_staff
+from invigilation.services import (
+    eligible_staff,
+    available_staff,
+    assign_invigilators,
+)
 
 
 class EligibleStaffTests(TestCase):
@@ -220,3 +224,405 @@ class AvailableStaffTests(TestCase):
 
         self.assertNotIn(self.staff_busy.id, available_ids)
         self.assertIn(self.staff_available.id, available_ids)
+
+    def test_staff_with_one_assignment_remains_available(self):
+        afternoon = ExamSession.objects.create(
+            name=ExamSession.AFTERNOON,
+            start_time=time(14, 0),
+            end_time=time(17, 0),
+        )
+
+        other_schedule = self.create_schedule(
+            "CS106",
+            date(2026, 12, 10),
+            afternoon,
+        )
+
+        target_schedule = self.create_schedule(
+            "CS107",
+            date(2026, 12, 10),
+        )
+
+        InvigilationAssignment.objects.create(
+            exam_schedule=other_schedule,
+            staff=self.staff_busy,
+        )
+
+        result = available_staff(target_schedule)
+
+        available_ids = set(result.values_list("id", flat=True))
+
+        self.assertIn(self.staff_busy.id, available_ids)
+        self.assertIn(self.staff_available.id, available_ids)
+
+    def test_extension_schedule_only_returns_eligible_instructors(self):
+        self.plan.program_type = SemesterPlan.EXTENSION
+        self.plan.save(update_fields=["program_type"])
+
+        extension_staff = Staff.objects.create(
+            first_name="Sara",
+            last_name="Extension",
+            email="sara@example.com",
+            staff_type=Staff.INSTRUCTOR,
+            program_type=Staff.EXTENSION,
+        )
+
+        regular_staff = Staff.objects.create(
+            first_name="David",
+            last_name="Regular",
+            email="david@example.com",
+            staff_type=Staff.INSTRUCTOR,
+            program_type=Staff.REGULAR,
+        )
+
+        both_staff = Staff.objects.create(
+            first_name="Mary",
+            last_name="Both",
+            email="mary.both@example.com",
+            staff_type=Staff.INSTRUCTOR,
+            program_type=Staff.BOTH,
+        )
+
+        target_schedule = self.create_schedule(
+            "CS108",
+            date(2026, 12, 11),
+        )
+
+        result = available_staff(target_schedule)
+
+        available_ids = set(result.values_list("id", flat=True))
+
+        self.assertSetEqual(
+            available_ids,
+            {
+                self.staff_busy.id,
+                self.staff_available.id,
+                extension_staff.id,
+                both_staff.id,
+            },
+        )
+
+    def test_assigns_one_invigilator_to_a_classroom(self):
+        self.plan.is_active = True
+        self.plan.save(update_fields=["is_active"])
+
+        schedule = self.create_schedule(
+            "CS109",
+            date(2026, 12, 12),
+        )
+
+        classroom = Room.objects.create(
+            name="Room 101",
+            building="Block A",
+            physical_capacity=60,
+            exam_capacity=50,
+            room_type=Room.CLASSROOM,
+        )
+
+        allocation = ExamRoomAllocation.objects.create(
+            exam_schedule=schedule,
+            room=classroom,
+            allocated_students=30,
+        )
+
+        result = assign_invigilators(schedule)
+        print(result)
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(len(result["assignments"]), 1)
+
+        assignment = result["assignments"][0]
+
+        self.assertEqual(assignment.exam_schedule, schedule)
+        self.assertEqual(assignment.room_allocation, allocation)
+        self.assertTrue(assignment.is_auto)
+
+    def test_assigns_two_invigilators_to_a_hall(self):
+        self.plan.is_active = True
+        self.plan.save(update_fields=["is_active"])
+
+        schedule = self.create_schedule(
+            "CS110",
+            date(2026, 12, 13),
+        )
+
+        hall = Room.objects.create(
+            name="Main Hall",
+            building="Block B",
+            physical_capacity=300,
+            exam_capacity=250,
+            room_type=Room.HALL,
+        )
+
+        allocation = ExamRoomAllocation.objects.create(
+            exam_schedule=schedule,
+            room=hall,
+            allocated_students=200,
+        )
+
+        result = assign_invigilators(schedule)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(len(result["assignments"]), 2)
+
+        for assignment in result["assignments"]:
+            self.assertEqual(assignment.exam_schedule, schedule)
+            self.assertEqual(assignment.room_allocation, allocation)
+            self.assertTrue(assignment.is_auto)
+
+        assigned_staff_ids = {
+            assignment.staff_id
+            for assignment in result["assignments"]
+        }
+
+        self.assertEqual(len(assigned_staff_ids), 2)
+
+    def test_does_not_partially_assign_when_staff_is_insufficient(self):
+        self.plan.is_active = True
+        self.plan.save(update_fields=["is_active"])
+
+        schedule = self.create_schedule(
+            "CS111",
+            date(2026, 12, 14),
+        )
+
+        hall = Room.objects.create(
+            name="Main Hall",
+            building="Block B",
+            physical_capacity=300,
+            exam_capacity=250,
+            room_type=Room.HALL,
+        )
+
+        ExamRoomAllocation.objects.create(
+            exam_schedule=schedule,
+            room=hall,
+            allocated_students=200,
+        )
+
+        self.staff_available.is_active = False
+        self.staff_available.save(update_fields=["is_active"])
+
+        result = assign_invigilators(schedule)
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(
+            InvigilationAssignment.objects.filter(
+                exam_schedule=schedule
+            ).count(),
+            0,
+        )
+
+    def test_preserves_existing_valid_assignment(self):
+        self.plan.is_active = True
+        self.plan.save(update_fields=["is_active"])
+
+        schedule = self.create_schedule(
+            "CS112",
+            date(2026, 12, 15),
+        )
+
+        classroom = Room.objects.create(
+            name="Room 102",
+            building="Block A",
+            physical_capacity=60,
+            exam_capacity=50,
+            room_type=Room.CLASSROOM,
+        )
+
+        allocation = ExamRoomAllocation.objects.create(
+            exam_schedule=schedule,
+            room=classroom,
+            allocated_students=30,
+        )
+
+        existing_assignment = InvigilationAssignment.objects.create(
+            exam_schedule=schedule,
+            room_allocation=allocation,
+            staff=self.staff_available,
+            is_auto=False,
+        )
+
+        result = assign_invigilators(schedule)
+
+        self.assertEqual(result["status"], "skipped")
+        self.assertEqual(len(result["assignments"]), 1)
+
+        self.assertEqual(
+            result["assignments"][0].id,
+            existing_assignment.id,
+        )
+
+        self.assertFalse(result["assignments"][0].is_auto)
+
+    def test_does_not_assign_same_staff_twice_to_same_exam(self):
+        self.plan.is_active = True
+        self.plan.save(update_fields=["is_active"])
+
+        schedule = self.create_schedule(
+            "CS113",
+            date(2026, 12, 16),
+        )
+
+        hall = Room.objects.create(
+            name="Main Hall",
+            building="Block B",
+            physical_capacity=300,
+            exam_capacity=250,
+            room_type=Room.HALL,
+        )
+
+        allocation = ExamRoomAllocation.objects.create(
+            exam_schedule=schedule,
+            room=hall,
+            allocated_students=200,
+        )
+
+        existing_assignment = InvigilationAssignment.objects.create(
+            exam_schedule=schedule,
+            room_allocation=allocation,
+            staff=self.staff_available,
+            is_auto=False,
+        )
+
+        result = assign_invigilators(schedule)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(len(result["assignments"]), 2)
+
+        assigned_staff_ids = {
+            assignment.staff_id
+            for assignment in result["assignments"]
+        }
+
+        self.assertEqual(len(assigned_staff_ids), 2)
+        self.assertIn(self.staff_available.id, assigned_staff_ids)
+        self.assertEqual(
+            InvigilationAssignment.objects.filter(
+                exam_schedule=schedule,
+                staff=self.staff_available,
+            ).count(),
+            1,
+        )
+
+    def test_assigns_staff_with_fewer_existing_assignments_first(self):
+        self.plan.is_active = True
+        self.plan.save(update_fields=["is_active"])
+
+        previous_schedule = self.create_schedule(
+            "CS114",
+            date(2026, 12, 17),
+        )
+
+        current_schedule = self.create_schedule(
+            "CS115",
+            date(2026, 12, 18),
+        )
+
+        previous_room = Room.objects.create(
+            name="Room 103",
+            building="Block A",
+            physical_capacity=60,
+            exam_capacity=50,
+            room_type=Room.CLASSROOM,
+        )
+
+        previous_allocation = ExamRoomAllocation.objects.create(
+            exam_schedule=previous_schedule,
+            room=previous_room,
+            allocated_students=30,
+        )
+
+        InvigilationAssignment.objects.create(
+            exam_schedule=previous_schedule,
+            room_allocation=previous_allocation,
+            staff=self.staff_busy,
+        )
+
+        current_room = Room.objects.create(
+            name="Room 104",
+            building="Block A",
+            physical_capacity=60,
+            exam_capacity=50,
+            room_type=Room.CLASSROOM,
+        )
+
+        ExamRoomAllocation.objects.create(
+            exam_schedule=current_schedule,
+            room=current_room,
+            allocated_students=30,
+        )
+
+        result = assign_invigilators(current_schedule)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(len(result["assignments"]), 1)
+
+        self.assertEqual(
+            result["assignments"][0].staff,
+            self.staff_available,
+        )
+
+    def test_assigns_correct_number_of_invigilators_across_multiple_rooms(self):
+        self.plan.is_active = True
+        self.plan.save(update_fields=["is_active"])
+
+        schedule = self.create_schedule(
+            "CS116",
+            date(2026, 12, 19),
+        )
+
+        classroom = Room.objects.create(
+            name="Room 105",
+            building="Block A",
+            physical_capacity=60,
+            exam_capacity=50,
+            room_type=Room.CLASSROOM,
+        )
+
+        hall = Room.objects.create(
+            name="Main Hall",
+            building="Block B",
+            physical_capacity=300,
+            exam_capacity=250,
+            room_type=Room.HALL,
+        )
+
+        classroom_allocation = ExamRoomAllocation.objects.create(
+            exam_schedule=schedule,
+            room=classroom,
+            allocated_students=40,
+        )
+
+        hall_allocation = ExamRoomAllocation.objects.create(
+            exam_schedule=schedule,
+            room=hall,
+            allocated_students=200,
+        )
+
+        Staff.objects.create(
+            first_name="David",
+            last_name="Third",
+            email="third@example.com",
+            staff_type=Staff.INSTRUCTOR,
+            program_type=Staff.BOTH,
+        )
+
+        result = assign_invigilators(schedule)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(len(result["assignments"]), 3)
+
+        classroom_assignments = [
+            assignment
+            for assignment in result["assignments"]
+            if assignment.room_allocation == classroom_allocation
+        ]
+
+        hall_assignments = [
+            assignment
+            for assignment in result["assignments"]
+            if assignment.room_allocation == hall_allocation
+        ]
+
+        self.assertEqual(len(classroom_assignments), 1)
+        self.assertEqual(len(hall_assignments), 2)
