@@ -140,7 +140,7 @@ class AvailableStaffTests(TestCase):
             program_type=Staff.BOTH,
         )
 
-    def create_schedule(self, code, exam_date):
+    def create_schedule(self, code, exam_date, session=None):
         course = Course.objects.create(
             code=code,
             title=f"Course {code}",
@@ -159,7 +159,7 @@ class AvailableStaffTests(TestCase):
             plan=self.plan,
             exam=exam,
             date=exam_date,
-            session=self.morning,
+            session=session or self.morning,
         )
 
     def test_excludes_staff_assigned_to_another_exam_in_same_session(self):
@@ -175,6 +175,42 @@ class AvailableStaffTests(TestCase):
 
         InvigilationAssignment.objects.create(
             exam_schedule=other_schedule,
+            staff=self.staff_busy,
+        )
+
+        result = available_staff(target_schedule)
+
+        available_ids = set(result.values_list("id", flat=True))
+
+        self.assertNotIn(self.staff_busy.id, available_ids)
+        self.assertIn(self.staff_available.id, available_ids)
+
+    def test_excludes_staff_with_two_assignments_that_day(self):
+        afternoon = ExamSession.objects.create(
+            name=ExamSession.AFTERNOON,
+            start_time=time(14, 0),
+            end_time=time(17, 0),
+        )
+
+        first_schedule = self.create_schedule(
+            "CS103", date(2026, 12, 10), afternoon
+        )
+
+        second_schedule = self.create_schedule(
+            "CS104", date(2026, 12, 10), afternoon
+        )
+
+        target_schedule = self.create_schedule(
+            "CS105", date(2026, 12, 10)
+        )
+
+        InvigilationAssignment.objects.create(
+            exam_schedule=first_schedule,
+            staff=self.staff_busy,
+        )
+
+        InvigilationAssignment.objects.create(
+            exam_schedule=second_schedule,
             staff=self.staff_busy,
         )
 
