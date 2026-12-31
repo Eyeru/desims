@@ -942,3 +942,183 @@ class AvailableStaffTests(TestCase):
             "Existing assignments exceed the required number",
             result["message"],
             )
+
+    def test_rejects_too_many_invigilators_assigned_to_hall(self):
+        self.plan.is_active = True
+        self.plan.save(update_fields=["is_active"])
+
+        schedule = self.create_schedule(
+            "CS127",
+            date(2026, 12, 27),
+        )
+
+        hall_one = Room.objects.create(
+            name="Main Hall",
+            building="Block A",
+            physical_capacity=200,
+            exam_capacity=180,
+            room_type=Room.HALL,
+        )
+
+        hall_two = Room.objects.create(
+            name="Second Hall",
+            building="Block B",
+            physical_capacity=200,
+            exam_capacity=180,
+            room_type=Room.HALL,
+        )
+
+        allocation_one = ExamRoomAllocation.objects.create(
+            exam_schedule=schedule,
+            room=hall_one,
+            allocated_students=100,
+        )
+
+        ExamRoomAllocation.objects.create(
+            exam_schedule=schedule,
+            room=hall_two,
+            allocated_students=100,
+        )
+
+        third_staff = Staff.objects.create(
+            first_name="David",
+            last_name="Third",
+            email="third@example.com",
+            staff_type=Staff.INSTRUCTOR,
+            program_type=Staff.BOTH,
+        )
+
+        for staff in [
+            self.staff_busy,
+            self.staff_available,
+            third_staff,
+        ]:
+            InvigilationAssignment.objects.create(
+                exam_schedule=schedule,
+                room_allocation=allocation_one,
+                staff=staff,
+            )
+
+        result = assign_invigilators(schedule)
+
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("Too many invigilators", result["message"])
+        self.assertIn("Main Hall", result["message"])
+
+    def test_rejects_assignment_for_inactive_semester_plan(self):
+        self.plan.is_active = False
+        self.plan.save(update_fields=["is_active"])
+
+        schedule = self.create_schedule(
+            "CS128",
+            date(2026, 12, 28),
+        )
+
+        classroom = Room.objects.create(
+            name="Room 118",
+            building="Block A",
+            physical_capacity=60,
+            exam_capacity=50,
+            room_type=Room.CLASSROOM,
+        )
+
+        ExamRoomAllocation.objects.create(
+            exam_schedule=schedule,
+            room=classroom,
+            allocated_students=30,
+        )
+
+        result = assign_invigilators(schedule)
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(
+            result["message"],
+            "The semester plan is not active.",
+        )
+        self.assertEqual(result["assignments"], [])
+
+    def test_rejects_assignment_when_schedule_has_no_plan(self):
+        schedule = self.create_schedule(
+            "CS129",
+            date(2026, 12, 29),
+        )
+
+        schedule.plan = None
+        schedule.save(update_fields=["plan"])
+
+        result = assign_invigilators(schedule)
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(
+            result["message"],
+            "This exam schedule has no semester plan.",
+        )
+        self.assertEqual(result["assignments"], [])
+
+    def test_rejects_assignment_when_no_room_allocations_exist(self):
+        self.plan.is_active = True
+        self.plan.save(update_fields=["is_active"])
+
+        schedule = self.create_schedule(
+            "CS130",
+            date(2026, 12, 30),
+        )
+
+        result = assign_invigilators(schedule)
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(
+            result["message"],
+            "No room allocations found for this exam.",
+        )
+        self.assertEqual(result["assignments"], [])
+
+    def test_preserves_existing_assignment_when_additional_staff_insufficient(
+        self,
+    ):
+        self.plan.is_active = True
+        self.plan.save(update_fields=["is_active"])
+
+        schedule = self.create_schedule(
+            "CS131",
+            date(2026, 12, 30),
+        )
+
+        hall = Room.objects.create(
+            name="Main Hall",
+            building="Block A",
+            physical_capacity=200,
+            exam_capacity=180,
+            room_type=Room.HALL,
+        )
+
+        allocation = ExamRoomAllocation.objects.create(
+            exam_schedule=schedule,
+            room=hall,
+            allocated_students=100,
+        )
+
+        existing_assignment = InvigilationAssignment.objects.create(
+            exam_schedule=schedule,
+            staff=self.staff_available,
+            is_auto=False,
+        )
+
+        self.staff_busy.is_active = False
+        self.staff_busy.save(update_fields=["is_active"])
+
+        result = assign_invigilators(schedule)
+
+        self.assertEqual(result["status"], "failed")
+
+        existing_assignment.refresh_from_db()
+
+        self.assertIsNone(existing_assignment.room_allocation)
+        self.assertFalse(existing_assignment.is_auto)
+
+        self.assertEqual(
+            InvigilationAssignment.objects.filter(
+                exam_schedule=schedule
+            ).count(),
+            1,
+        )
