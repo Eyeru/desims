@@ -20,26 +20,34 @@ def generate_invigilation_pdf(exam_schedule, output_path):
     elements.append(Paragraph(f"Session: {exam_schedule.session.name}", styles['Normal']))
     elements.append(Spacer(1, 12))
 
-    # Room allocations
-    allocations = exam.examroomallocation_set.all()
+    # Room allocations belong to the exam schedule
+    allocations = exam_schedule.room_allocations.select_related("room").all()
 
     for alloc in allocations:
         room = alloc.room
 
         elements.append(Paragraph(f"Room: {room.name}", styles['Heading3']))
-        elements.append(Paragraph(f"Students: {alloc.allocated_students}", styles['Normal']))
+        elements.append(Paragraph(
+            f"Students: {alloc.allocated_students}",
+            styles['Normal']
+        ))
 
-        # Invigilators
-        invigilators = []
-
-        invigs = alloc.exam.invigilationassignment_set.filter(room=room)
-
-        for i in invigs:
-            invigilators.append(i.staff.first_name + " " + i.staff.last_name)
+        # Get invigilators assigned to this room allocation
+        invigilators = alloc.invigilator_assignments.select_related(
+            "staff"
+        ).all()
 
         data = [["Invigilators"]]
-        for name in invigilators:
+
+        for assignment in invigilators:
+            name = (
+                f"{assignment.staff.first_name} "
+                f"{assignment.staff.last_name}"
+            )
             data.append([name])
+
+        if not invigilators:
+            data.append(["No invigilators assigned"])
 
         table = Table(data)
         table.setStyle(TableStyle([
