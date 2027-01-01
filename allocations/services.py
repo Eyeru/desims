@@ -18,6 +18,10 @@ def _find_best_combination(rooms, total_students):
     prefer the combination with the least unused capacity.
     """
 
+    # Avoid searching combinations when total capacity is insufficient.
+    if sum(room.exam_capacity for room in rooms) < total_students:
+        return None
+
     for room_count in range(1, len(rooms) + 1):
         valid_combinations = []
 
