@@ -49,7 +49,6 @@ INSTALLED_APPS = [
     'scheduling',
     'invigilation',
     'conflicts',
-    'core_engine',
     'reports',
     'teaching_schedule',
     'semester_setup',

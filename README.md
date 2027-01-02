@@ -110,7 +110,6 @@ desip/
 ├── conflicts/
 ├── reports/
 ├── teaching_schedule/
-├── core_engine/
 ├── api/
 ├── desims/
 ├── desims-ui/
