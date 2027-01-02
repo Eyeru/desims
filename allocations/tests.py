@@ -1,10 +1,19 @@
 
-from django.test import SimpleTestCase
+from datetime import date, time
 
+from django.test import SimpleTestCase, TestCase
+
+from academics.models import AcademicYear, ExamSession
+from courses.models import Course
+from exams.models import Exam
+from scheduling.models import ExamSchedule
+from allocations.models import ExamRoomAllocation
 from rooms.models import Room
 from allocations.services import (
     _find_best_combination,
     _select_rooms,
+    allocate_exam_rooms,
+    RoomAllocationError,
 )
 
 
@@ -111,3 +120,156 @@ class RoomSelectionTests(SimpleTestCase):
             selected = _find_best_combination(rooms, 100)
 
             self.assertIsNone(selected)
+
+
+class RoomAllocationDatabaseTests(TestCase):
+
+    def setUp(self):
+        self.academic_year = AcademicYear.objects.create(
+            name="2026/2027",
+            is_active=True,
+        )
+
+        self.session = ExamSession.objects.create(
+            name=ExamSession.MORNING,
+            start_time=time(8, 0),
+            end_time=time(10, 0),
+        )
+
+    def create_schedule(self, total_students, course_code):
+        course = Course.objects.create(
+            code=course_code,
+            title=f"Course {course_code}",
+            year_level=1,
+            semester=1,
+            program_type=Course.REGULAR,
+            is_department_owned=True,
+        )
+
+        exam = Exam.objects.create(
+            academic_year=self.academic_year,
+            course=course,
+            semester=1,
+            total_students=total_students,
+        )
+
+        return ExamSchedule.objects.create(
+            exam=exam,
+            date=date(2027, 1, 5),
+            session=self.session,
+        )
+
+    def create_room(self, name, capacity, room_type=Room.CLASSROOM):
+        return Room.objects.create(
+            name=name,
+            building="Block A",
+            physical_capacity=capacity,
+            exam_capacity=capacity,
+            room_type=room_type,
+            is_active=True,
+        )
+
+    def test_successful_allocation_distributes_students(self):
+        schedule = self.create_schedule(80, "CS101")
+
+        self.create_room("Room 1", 50)
+        self.create_room("Room 2", 40)
+
+        result = allocate_exam_rooms(schedule)
+
+        allocations = ExamRoomAllocation.objects.filter(
+            exam_schedule=schedule
+        )
+
+        self.assertEqual(result["allocation_type"], "CLASSROOMS")
+        self.assertEqual(result["rooms_used"], 2)
+        self.assertEqual(allocations.count(), 2)
+
+        self.assertEqual(
+            sum(a.allocated_students for a in allocations),
+            80,
+        )
+
+        for allocation in allocations:
+            self.assertGreater(allocation.allocated_students, 0)
+            self.assertLessEqual(
+                allocation.allocated_students,
+                allocation.room.exam_capacity,
+            )
+            self.assertTrue(allocation.is_auto)
+
+    def test_occupied_room_is_not_selected(self):
+        first_schedule = self.create_schedule(30, "CS101")
+        second_schedule = self.create_schedule(40, "CS102")
+
+        occupied_room = self.create_room("Room 1", 50)
+        available_room = self.create_room("Room 2", 50)
+
+        ExamRoomAllocation.objects.create(
+            exam_schedule=first_schedule,
+            room=occupied_room,
+            allocated_students=30,
+        )
+
+        allocate_exam_rooms(second_schedule)
+
+        allocations = ExamRoomAllocation.objects.filter(
+            exam_schedule=second_schedule
+        )
+
+        self.assertEqual(allocations.count(), 1)
+        self.assertEqual(
+            allocations.first().room,
+            available_room,
+        )
+
+    def test_existing_allocations_are_preserved(self):
+        schedule = self.create_schedule(30, "CS101")
+        room = self.create_room("Room 1", 50)
+
+        original_allocation = ExamRoomAllocation.objects.create(
+            exam_schedule=schedule,
+            room=room,
+            allocated_students=30,
+        )
+
+        with self.assertRaises(RoomAllocationError):
+            allocate_exam_rooms(schedule)
+
+        self.assertEqual(
+            ExamRoomAllocation.objects.filter(
+                exam_schedule=schedule
+            ).count(),
+            1,
+        )
+
+        original_allocation.refresh_from_db()
+        self.assertEqual(original_allocation.allocated_students, 30)
+
+    def test_zero_students_raises_error(self):
+        schedule = self.create_schedule(0, "CS101")
+        self.create_room("Room 1", 50)
+
+        with self.assertRaises(RoomAllocationError):
+            allocate_exam_rooms(schedule)
+
+        self.assertFalse(
+            ExamRoomAllocation.objects.filter(
+                exam_schedule=schedule
+            ).exists()
+        )
+
+    def test_insufficient_capacity_creates_no_allocations(self):
+        schedule = self.create_schedule(100, "CS101")
+
+        self.create_room("Room 1", 40)
+        self.create_room("Room 2", 30)
+
+        with self.assertRaises(RoomAllocationError):
+            allocate_exam_rooms(schedule)
+
+        self.assertFalse(
+            ExamRoomAllocation.objects.filter(
+                exam_schedule=schedule
+            ).exists()
+        )
